@@ -102,7 +102,7 @@ class BaseProvider(ABC):
             except Exception:
                 continue
 
-        logger.error("provider.parse_failed raw_preview=%r", raw[:1000])
+        logger.error("provider.parse_failed response_chars=%d", len(raw))
         raise ProviderError(
             "OpenCode did not return the required JSON rows. "
             "The final answer must be a JSON object shaped like "
@@ -150,10 +150,10 @@ class BaseProvider(ABC):
 class OpenCodeProvider(BaseProvider):
     async def extract(self, documents: List[Dict[str, str]], fields: List[str], query: str = "") -> List[Dict[str, Any]]:
         logger.info(
-            "provider.opencode.extract model=%s documents=%d fields=%s",
+            "provider.opencode.extract model=%s documents=%d fields=%d",
             self.settings.opencode_model or "default",
             len(documents),
-            fields,
+            len(fields),
         )
         task_columns = self._task_columns(query)
         agent = "data-analysis" if task_columns else "data-extraction"
@@ -161,9 +161,9 @@ class OpenCodeProvider(BaseProvider):
         rows = self._normalize_row_values(self._parse_rows(raw, documents, fields))
         if task_columns and not self._rows_include_columns(rows, task_columns):
             logger.info(
-                "provider.opencode.retry_task_columns query=%r required_columns=%s",
-                query[:200],
-                task_columns,
+                "provider.opencode.retry_task_columns query_chars=%d required_columns=%d",
+                len(query),
+                len(task_columns),
             )
             strict_query = self._strict_task_query(query, task_columns)
             strict_documents = [
@@ -172,13 +172,15 @@ class OpenCodeProvider(BaseProvider):
             ]
             raw = await asyncio.to_thread(self._run_opencode, strict_documents, task_columns, strict_query, "data-analysis")
             rows = self._normalize_row_values(self._parse_rows(raw, strict_documents, task_columns))
+            if not self._rows_include_columns(rows, task_columns):
+                raise ProviderError("OpenCode omitted required columns after retry: " + ", ".join(task_columns))
         return rows
 
     def _rows_include_columns(self, rows: List[Dict[str, Any]], columns: List[str]) -> bool:
-        if not rows or not columns:
-            return True
-        normalized = {self._normalize_column(key) for row in rows for key in row.keys()}
-        return all(self._normalize_column(column) in normalized for column in columns)
+        required = {self._normalize_column(column) for column in columns}
+        return not required or bool(rows) and all(
+            required.issubset(self._normalize_column(key) for key in row) for row in rows
+        )
 
     def _normalize_column(self, value: str) -> str:
         return re.sub(r"[^a-z0-9]+", " ", str(value or "").lower()).strip()
@@ -241,7 +243,7 @@ class OpenCodeProvider(BaseProvider):
     def _build_run_args(self, documents: List[Dict[str, str]], fields: List[str], query: str, agent: str = "data-extraction") -> List[str]:
         attach_paths = self._attachment_paths(documents, agent)
         task_columns = fields or self._task_columns(query)
-        logger.info("provider.opencode.request query=%r fields=%s", query[:200], fields)
+        logger.info("provider.opencode.request query_chars=%d fields=%d", len(query), len(fields))
         file_manifest = "\n".join(
             f"- {doc.get('file_name')}: original={doc.get('path') or 'unavailable'} "
             f"text_index={doc.get('text_path') or 'unavailable'} "
