@@ -21,6 +21,7 @@ import { auth } from './utils/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 
 import {
+  restoreCell,
   randomColor,
   shortId,
   ActionTypes,
@@ -664,22 +665,7 @@ const validNames = action.validDocNames instanceof Set ? action.validDocNames : 
         const rowData = {};
         restoredColumns.forEach(col => {
           // Row data from backend is now structured: { value: "...", citations: [], reasoning: "...", badge: "..." }
-          let cellData = row[col.label];
-
-          if (cellData === undefined || cellData === null) {
-            rowData[col.id] = "";
-          } else if (typeof cellData === 'object') {
-            // Comment 3: Preserve structured data
-            rowData[col.id] = {
-              value: cellData.value || "",
-              citations: cellData.citations || [],
-              reasoning: cellData.reasoning || null,
-              badge: cellData.badge || null
-            };
-          } else {
-            // Fallback for legacy string data
-            rowData[col.id] = cellData;
-          }
+          rowData[col.id] = restoreCell(row[col.label]);
         });
         // Preserve Document Name if stored under a different key or implicit
         if (row["Document Name"]) {
