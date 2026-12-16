@@ -7,6 +7,18 @@ export function randomColor() {
   return `hsl(${Math.floor(Math.random() * 360)}, 95%, 90%)`;
 }
 
+// Saved tables can contain either legacy scalar values or structured cells.
+export function restoreCell(cell) {
+  if (cell == null) return '';
+  if (typeof cell !== 'object') return cell;
+  return {
+    value: cell.value ?? '',
+    citations: cell.citations || [],
+    reasoning: cell.reasoning || null,
+    badge: cell.badge || null,
+  };
+}
+
 // ✅ PHASE 3.3: Strip citations from text for clean downloads
 export function stripCitations(text) {
   if (!text || typeof text !== 'string') return text;
@@ -21,12 +33,12 @@ export function stripMarkdown(text) {
 
   let cleaned = text;
   // Remove markdown headers (## ### ####)
-  cleaned = cleaned.replace(/^#{1,4}\s*/gm, '');
+  cleaned = cleaned.replace(/^#{1,4}[ \t]+/gm, '');
   // Remove bold markers (**text**)
   cleaned = cleaned.replace(/\*\*([^*]+)\*\*/g, '$1');
   // Remove italic markers (*text* or _text_)
   cleaned = cleaned.replace(/\*([^*]+)\*/g, '$1');
-  cleaned = cleaned.replace(/_([^_]+)_/g, '$1');
+  cleaned = cleaned.replace(/(^|[^\p{L}\p{N}_])_([^_\r\n]+)_(?![\p{L}\p{N}_])/gu, '$1$2');
   // Remove bullet points at start of lines (- or *)
   cleaned = cleaned.replace(/^\s*[-*]\s+/gm, '• ');
   // Clean up extra whitespace
@@ -73,7 +85,9 @@ export function downloadAsCSV(data, columns, filename = 'oriplex_data.csv') {
 // ✅ NEW: Download data as styled Excel (.xlsx) with professional formatting
 // Option to include analysis column (reasoning data)
 export function buildExportRows(data, columns, includeAnalysis = false) {
-  const fields = columns.filter(column => column.accessor && !column.label?.startsWith('+'));
+  const fields = columns.filter(column =>
+    column.accessor && column.id !== Constants.ADD_COLUMN_ID && column.label !== '+'
+  );
   const valueOf = value => {
     if (value && typeof value === 'object') value = value.value ?? value.content ?? value.extracted_value ?? value;
     if (value && typeof value === 'object') value = JSON.stringify(value);
@@ -83,7 +97,15 @@ export function buildExportRows(data, columns, includeAnalysis = false) {
   if (includeAnalysis) headers.push('Analysis');
   return [headers, ...data.map(row => {
     const values = fields.map(column => valueOf(row[column.accessor]));
-    if (includeAnalysis) values.push(valueOf(row.reasoning ?? row.analysis));
+    if (includeAnalysis) {
+      // Older tables have one row summary. New extractions explain individual cells.
+      const summary = [row.reasoning, row.analysis].map(valueOf).find(value => value !== '');
+      const analysis = summary ?? fields.flatMap(column => {
+        const detail = valueOf(row[column.accessor]?.reasoning);
+        return detail === '' ? [] : [column.label + ': ' + detail];
+      }).join('\n');
+      values.push(analysis);
+    }
     return values;
   })];
 }
