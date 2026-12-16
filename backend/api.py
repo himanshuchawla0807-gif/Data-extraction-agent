@@ -310,11 +310,11 @@ async def extract_data(
     if not session_id:
         raise HTTPException(422, "session_id is required; document_ids must identify uploaded documents")
     logger.info(
-        "extract.http.start session_id=%s provider=%s model=%s fields=%s",
+        "extract.http.start session_id=%s provider=%s model=%s fields=%d",
         session_id,
         "opencode",
         settings.effective_model(),
-        request.fields,
+        len(request.fields),
     )
     table_context = store.table_state(session_id)
     if request.document_ids:
@@ -374,12 +374,12 @@ async def run_and_stream_extraction(
     query = query or ""
 
     logger.info(
-        "extract.ws.start session_id=%s provider=%s model=%s fields=%s query=%r",
+        "extract.ws.start session_id=%s provider=%s model=%s fields=%d query_chars=%d",
         session_id,
         "opencode",
         settings.effective_model(),
-        fields,
-        query[:200],
+        len(fields),
+        len(query),
     )
     await send_ws(session_id, {
         "type": "extraction_progress",
@@ -414,7 +414,10 @@ async def run_and_stream_extraction(
         store.update_table_rows(session_id, rows)
         logger.info("extract.ws.provider_complete session_id=%s rows=%d", session_id, len(rows))
     except Exception as exc:
-        logger.exception("extract.ws.failed session_id=%s provider=%s model=%s", session_id, "opencode", settings.effective_model())
+        logger.error(
+            "extract.ws.failed session_id=%s provider=%s model=%s error_type=%s",
+            session_id, settings.data_extraction_provider, settings.effective_model(), type(exc).__name__,
+        )
         await send_ws(session_id, {
             "type": "error",
             "message": str(exc),
@@ -538,7 +541,7 @@ async def websocket_endpoint(
                 fields = data.get("fields") or data.get("columns") or []
                 if fields:
                     fields = [str(field).strip() for field in fields if str(field).strip()]
-                logger.info("websocket.extraction_fields session_id=%s fields=%s", session_id, fields)
+                logger.info("websocket.extraction_fields session_id=%s fields=%d", session_id, len(fields))
                 if pending_task and not pending_task.done():
                     await websocket.send_json({"type": "error", "message": "An extraction is already running"})
                     continue

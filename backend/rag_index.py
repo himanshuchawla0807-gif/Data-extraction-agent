@@ -31,6 +31,7 @@ class LocalEmbeddingIndex:
     def ensure_index(self, session_id: str, file_id: str, display_name: str, text: str) -> Path:
         index_path = self._index_path(session_id, file_id)
         text_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        chunks = self._chunk_text(text)
         if index_path.exists():
             try:
                 cached = json.loads(index_path.read_text(encoding="utf-8"))
@@ -43,10 +44,17 @@ class LocalEmbeddingIndex:
                 and cached.get("dimensions") == self.dimensions
                 and cached.get("display_name") == display_name
                 and isinstance(cached.get("chunks"), list)
+                and len(cached["chunks"]) == len(chunks)
+                and all(
+                    self._valid_record(record)
+                    and record.get("chunk_id") == index
+                    and record["text"] == chunks[index - 1]
+                    and record.get("display_name") == display_name
+                    for index, record in enumerate(cached["chunks"], start=1)
+                )
             ):
                 return index_path
 
-        chunks = self._chunk_text(text)
         records = []
         for index, chunk in enumerate(chunks, start=1):
             records.append({
@@ -76,6 +84,14 @@ class LocalEmbeddingIndex:
             temporary_path.unlink(missing_ok=True)
         return index_path
 
+    def _valid_record(self, record: Any) -> bool:
+        if not isinstance(record, dict) or not isinstance(record.get("text"), str):
+            return False
+        vector = record.get("embedding")
+        return isinstance(vector, list) and len(vector) == self.dimensions and all(
+            type(value) in (int, float) and -1 <= value <= 1 for value in vector
+        )
+
     def retrieve(self, index_path: Path, query: str, top_k: int = 10) -> List[Dict[str, Any]]:
         if not index_path.exists():
             return []
@@ -84,13 +100,14 @@ class LocalEmbeddingIndex:
         except Exception:
             return []
 
+        if not isinstance(payload, dict) or not isinstance(payload.get("chunks"), list):
+            return []
         query_vector = self._embed(query or "")
         scored = []
         for chunk in payload.get("chunks", []):
-            embedding = chunk.get("embedding")
-            if not isinstance(embedding, list):
+            if not self._valid_record(chunk):
                 continue
-            score = self._cosine(query_vector, embedding)
+            score = self._cosine(query_vector, chunk["embedding"])
             scored.append((score, chunk))
         scored.sort(key=lambda item: item[0], reverse=True)
         return [
