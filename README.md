@@ -10,7 +10,7 @@ Open-source, local-first document extraction agent for turning PDFs, spreadsheet
 - File-grounded extraction. The backend attaches retrieved context, full text indexes, and source files to OpenCode.
 - Provider-flexible setup. Anthropic, OpenAI, Gemini, OpenRouter, and custom OpenCode routes are supported.
 - Streaming UI. The FastAPI backend streams progress, columns, values, reasoning, and citations over WebSockets.
-- Export-ready table. Choose **Data Only** for extracted values or **With Analysis** to add a column of field-by-field explanations. Saved tables with a row summary use that summary instead. Both Excel exports omit inline citation markers.
+- Export-ready table. Choose **Data Only** for extracted values or **With Analysis** to add an Analysis column. The export uses a row summary when available and otherwise lists explanations in field order. Both Excel exports omit inline citation markers.
 
 ## Architecture
 
